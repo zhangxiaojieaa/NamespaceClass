@@ -335,7 +335,68 @@ Check logs for the conflict:
 kubectl -n namespaceclass-system logs deploy/namespaceclass-controller-manager | grep conflict || true
 ```
 
-## 9. Test Deleted NamespaceClass Behavior
+## 9. Test Invalid NamespaceClass Resources
+
+Apply a class with a cluster-scoped resource template. This example uses
+`Namespace`, which is invalid because `NamespaceClass` only supports namespaced
+resources:
+
+```bash
+cat <<'EOF' | kubectl apply -f -
+apiVersion: namespace.akuity.io/v1alpha1
+kind: NamespaceClass
+metadata:
+  name: invalid-class
+spec:
+  resources:
+    - apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: not-allowed
+EOF
+```
+
+Check the class status:
+
+```bash
+kubectl get namespaceclass invalid-class -o yaml
+```
+
+Expected:
+
+- `Valid` should be `False`.
+- `InvalidTemplate` should be `True`.
+- The condition message should mention a cluster-scoped resource.
+- `matchedNamespaces` and `reconciledNamespaces` should be `0`.
+
+Create a namespace that selects the invalid class:
+
+```bash
+cat <<'EOF' | kubectl apply -f -
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: invalid-demo
+  labels:
+    namespaceclass.akuity.io/name: invalid-class
+EOF
+```
+
+Check the namespace apply error:
+
+```bash
+kubectl get namespace invalid-demo \
+  -o go-template='{{ index .metadata.annotations "namespaceclass.akuity.io/apply-error" }}'
+echo
+kubectl -n namespaceclass-system get configmap namespaceclass-inventory-invalid-demo --ignore-not-found
+```
+
+Expected:
+
+- The namespace annotation should mention the cluster-scoped template error.
+- No inventory ConfigMap should be created for `invalid-demo`.
+
+## 10. Test Deleted NamespaceClass Behavior
 
 Delete the class currently selected by `web-portal`:
 
@@ -359,7 +420,7 @@ Expected:
 - The namespace annotation should mention missing `NamespaceClass "internal-network"`.
 - `default-internal-sa` and `internal-settings` should still exist.
 
-## 10. Remove the Class Label
+## 11. Remove the Class Label
 
 Remove the class label from `web-portal`:
 
@@ -380,13 +441,13 @@ Verify inventory was cleared:
 kubectl -n namespaceclass-system get configmap namespaceclass-inventory-web-portal --ignore-not-found
 ```
 
-## 11. Cleanup
+## 12. Cleanup
 
 Delete lab namespaces and classes:
 
 ```bash
-kubectl delete namespace web-portal conflict-demo --ignore-not-found
-kubectl delete namespaceclass public-network internal-network conflict-class --ignore-not-found
+kubectl delete namespace web-portal conflict-demo invalid-demo --ignore-not-found
+kubectl delete namespaceclass public-network internal-network conflict-class invalid-class --ignore-not-found
 ```
 
 Undeploy the controller and uninstall the CRD:

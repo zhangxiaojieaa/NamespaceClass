@@ -286,9 +286,11 @@ var _ = Describe("NamespaceClass Controller", func() {
 	It("marks a class invalid when a template is cluster-scoped", func() {
 		reconciler := newTestReconciler()
 		className := "invalid-cluster-scoped"
+		namespaceName := "namespaceclass-invalid-template"
 
 		createNamespaceClass(ctx, className, namespaceTemplate("not-allowed"))
-		defer cleanupNamespaceAndClass(ctx, "", className)
+		createNamespace(ctx, namespaceName, className)
+		defer cleanupNamespaceAndClass(ctx, namespaceName, className)
 
 		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: className}})
 		Expect(err).NotTo(HaveOccurred())
@@ -297,6 +299,20 @@ var _ = Describe("NamespaceClass Controller", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: className}, namespaceClass)).To(Succeed())
 		Expect(meta.FindStatusCondition(namespaceClass.Status.Conditions, ConditionValid).Status).To(Equal(metav1.ConditionFalse))
 		Expect(meta.FindStatusCondition(namespaceClass.Status.Conditions, ConditionInvalidTemplate).Status).To(Equal(metav1.ConditionTrue))
+		Expect(namespaceClass.Status.MatchedNamespaces).To(Equal(int32(0)))
+		Expect(namespaceClass.Status.ReconciledNamespaces).To(Equal(int32(0)))
+
+		_, err = reconciler.Reconcile(ctx, namespaceRequest(namespaceName))
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("cluster-scoped"))
+
+		namespace := &corev1.Namespace{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: namespaceName}, namespace)).To(Succeed())
+		Expect(namespace.Annotations).To(HaveKeyWithValue(ApplyErrorAnnotationKey, ContainSubstring("cluster-scoped")))
+
+		inventoryConfig := &corev1.ConfigMap{}
+		err = k8sClient.Get(ctx, types.NamespacedName{Namespace: testControllerNamespace, Name: inventoryConfigMapNameForNamespace(namespaceName)}, inventoryConfig)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
 	})
 
 	It("rejects templates that would overwrite controller namespace inventory", func() {
