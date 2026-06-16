@@ -335,7 +335,31 @@ Check logs for the conflict:
 kubectl -n namespaceclass-system logs deploy/namespaceclass-controller-manager | grep conflict || true
 ```
 
-## 9. Remove the Class Label
+## 9. Test Deleted NamespaceClass Behavior
+
+Delete the class currently selected by `web-portal`:
+
+```bash
+kubectl delete namespaceclass internal-network
+```
+
+The controller should mark the namespace with an apply error, but it should not
+delete previously applied resources just because the class is missing:
+
+```bash
+kubectl get namespace web-portal \
+  -o go-template='{{ index .metadata.annotations "namespaceclass.akuity.io/apply-error" }}'
+echo
+kubectl -n web-portal get serviceaccount default-internal-sa
+kubectl -n web-portal get configmap internal-settings
+```
+
+Expected:
+
+- The namespace annotation should mention missing `NamespaceClass "internal-network"`.
+- `default-internal-sa` and `internal-settings` should still exist.
+
+## 10. Remove the Class Label
 
 Remove the class label from `web-portal`:
 
@@ -356,7 +380,7 @@ Verify inventory was cleared:
 kubectl -n namespaceclass-system get configmap namespaceclass-inventory-web-portal --ignore-not-found
 ```
 
-## 10. Cleanup
+## 11. Cleanup
 
 Delete lab namespaces and classes:
 

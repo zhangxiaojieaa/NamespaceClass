@@ -100,7 +100,8 @@ flowchart TD
 
     B -- "no: NamespaceClass event" --> I["Get NamespaceClass by req.NamespacedName"]
     I --> J{"Get failed?"}
-    J -- "NotFound" --> K["return success: class is gone"]
+    J -- "NotFound" --> K["record missing-class apply-error on matching namespaces"]
+    K --> K2["return success unless recording failed"]
     J -- "other error" --> L["return error: controller-runtime retries"]
     J -- "no" --> M["reconcileNamespaceClass(namespaceClass)"]
     M --> N["return its error or success"]
@@ -362,7 +363,7 @@ stateDiagram-v2
 |---|---:|---:|---:|---|
 | Namespace request cannot fetch namespace because it is gone | No, unless inventory cleanup fails | No | No | Deletes central inventory, then no retry unless cleanup fails. |
 | Namespace request cannot fetch namespace for another reason | Yes | No | No | controller-runtime retries. |
-| NamespaceClass request cannot fetch class because it is gone | No | No | No | No retry from this result. |
+| NamespaceClass request cannot fetch class because it is gone | No, unless recording missing-class errors fails | Yes, for namespaces still labeled with the class | No | No retry unless recording fails. |
 | NamespaceClass request cannot fetch class for another reason | Yes | No | No | controller-runtime retries. |
 | NamespaceClass template validation fails before namespace list | No, unless status patch fails | No | `Valid=False`, `InvalidTemplate=True` | No retry unless status patch fails. |
 | Namespace list for a class fails | Yes | No | No new status update | controller-runtime retries. |

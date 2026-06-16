@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -106,18 +107,35 @@ func (r *NamespaceClassReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			}
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, r.reconcileNamespaceAndRecordResult(ctx, namespace)
+		return ctrl.Result{RequeueAfter: time.Minute * 5}, r.reconcileNamespaceAndRecordResult(ctx, namespace)
 	}
 
 	namespaceClass := &namespacev1alpha1.NamespaceClass{}
 	if err := r.Get(ctx, req.NamespacedName, namespaceClass); err != nil {
 		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, nil
+			return ctrl.Result{}, r.recordMissingClassForNamespaces(ctx, req.Name)
 		}
 		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{}, r.reconcileNamespaceClass(ctx, namespaceClass)
+}
+
+func (r *NamespaceClassReconciler) recordMissingClassForNamespaces(ctx context.Context, className string) error {
+	namespaceList := &corev1.NamespaceList{}
+	if err := r.List(ctx, namespaceList, client.MatchingLabels{NamespaceClassLabelKey: className}); err != nil {
+		return err
+	}
+
+	message := fmt.Sprintf("namespace references missing NamespaceClass %q", className)
+	var errs []error
+	for i := range namespaceList.Items {
+		namespace := &namespaceList.Items[i]
+		if err := r.writeNamespaceApplyError(ctx, namespace.Name, message); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", namespace.Name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (r *NamespaceClassReconciler) reconcileNamespaceClass(ctx context.Context, namespaceClass *namespacev1alpha1.NamespaceClass) error {

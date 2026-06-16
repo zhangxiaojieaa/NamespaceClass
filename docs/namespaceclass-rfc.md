@@ -385,7 +385,7 @@ Cluster-scoped resources do not belong to a namespace, so many namespaces using 
 
 ### What happens if the NamespaceClass does not exist?
 
-The namespace reconcile fails, the controller emits an event, and no resources are created. Existing managed resources from a previous inventory should not be deleted unless the namespace label is removed or changed to a valid class, because a missing class may be temporary.
+The namespace reconcile fails, the controller records `namespaceclass.akuity.io/apply-error` on affected namespaces, and no resources are created. When a `NamespaceClass` is deleted, the controller marks namespaces still labeled with that class as referencing a missing class. Existing managed resources from a previous inventory should not be deleted unless the namespace label is removed or changed to a valid class, because a missing class may be temporary.
 
 ### What happens if a user manually deletes a managed resource?
 

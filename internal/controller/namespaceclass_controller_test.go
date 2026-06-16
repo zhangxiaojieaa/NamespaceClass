@@ -190,6 +190,34 @@ var _ = Describe("NamespaceClass Controller", func() {
 		Expect(reconciledClass.Status.NamespaceNames).To(ConsistOf(namespaceName))
 	})
 
+	It("records apply errors for namespaces that reference a deleted class", func() {
+		reconciler := newTestReconciler()
+		className := "public-network-delete"
+		namespaceName := "namespaceclass-class-delete"
+
+		createNamespaceClass(ctx, className, serviceAccountTemplate("kept-sa"))
+		createNamespace(ctx, namespaceName, className)
+		defer cleanupNamespaceAndClass(ctx, namespaceName, className)
+
+		_, err := reconciler.Reconcile(ctx, namespaceRequest(namespaceName))
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Delete(ctx, &namespacev1alpha1.NamespaceClass{ObjectMeta: metav1.ObjectMeta{Name: className}})).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: className}})
+		Expect(err).NotTo(HaveOccurred())
+
+		namespace := &corev1.Namespace{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: namespaceName}, namespace)).To(Succeed())
+		Expect(namespace.Annotations).To(HaveKeyWithValue(ApplyErrorAnnotationKey, ContainSubstring("namespace references missing NamespaceClass")))
+
+		serviceAccount := &corev1.ServiceAccount{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespaceName, Name: "kept-sa"}, serviceAccount)).To(Succeed())
+
+		inventoryConfig := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: testControllerNamespace, Name: inventoryConfigMapNameForNamespace(namespaceName)}, inventoryConfig)).To(Succeed())
+	})
+
 	It("does not adopt an existing unmanaged resource", func() {
 		reconciler := newTestReconciler()
 		className := "public-network-conflict"
